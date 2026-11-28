@@ -1,0 +1,463 @@
+\documentclass{article}
+
+% This project uses the provided NeurIPS-style LaTeX template.
+% For an anonymized review copy, remove [final] and remove identifying text.
+\usepackage[final]{neurips_2024}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,amsfonts,bm,booktabs,graphicx,hyperref,microtype,nicefrac,url,xcolor}
+\hypersetup{colorlinks=true,linkcolor=blue,urlcolor=blue,citecolor=blue}
+
+\title{Annotated and Executable Model: Goofy Goobers - DAI-Net}
+
+\author{%
+  Taylor Washington (twashington6) \\
+  Illinois Institute of Technology
+  \And
+  Cyrus Raj Gautam (cgautam1) \\
+  Illinois Institute of Technology
+  % Add a third or fourth author if applicable.
+}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+%In one paragraph, identify the selected paper and mechanism, the artifact you built, the key controlled experiment, and the main evidence-based conclusion. Do not copy the original paper's abstract.
+The selected paper, DAI-Net, addresses low-light face detection with a Retinex-based mechanism that splits an image into illumination and reflectance components, so the detector learns illumination-invariant features. We built a miniaturized PyTorch version of it, reusing the researchers' code with annotations. It has a frozen Retinex decomposition network, a DSFD detector, a reflectance decoder, and a feature alignment loss. We trained it on 800 synthetic low-light WIDER FACE photos on one T4 GPU and tested it on 100 real, labeled DARK FACE photos that no model trained on. Our controlled experiment was an ablation with and without the feature alignment loss, plus a negative control, a plain detector trained directly on synthetic low-light photos. Trained from scratch with the researchers' recipe, neither the full model nor the control learned (AP50 $\approx 0$ on every test set), even after doubling training to 16 epochs. We therefore warm-started both from a detector trained on well-lit photos. All three warm-started variants scored 0.096 to 0.105 AP50 on real dark photos, against 0.082 for a well-lit baseline with the same total training. The full model (0.098) did not beat the negative control (0.105), and removing the feature alignment loss changed nothing measurable (0.096). Therefore, we did not reproduce the paper's gains or its negative result. The researchers' released checkpoint scores 0.237 on the same photos, so the evaluation works and the gap comes from our scale. Our training budget (3,200 to 6,400 iterations, against up to 150,000) and learning rate (about $3.5\times10^{-4}$ and constant) both differ from the researchers', and we could not separate their effects. These results neither support nor refute the method.
+\end{abstract}
+
+\section{Problem, background, and claim map}
+
+%State the problem, prior limitation, central contribution, and which claims are explained versus directly tested by your project. Cite the original paper and relevant prior work.
+
+Standard object detection models trained on well-lit datasets experience severe performance degradation under low-light conditions, where poor visibility, altered color distributions, and sensor noise obscure reliable visual features. A common remedy is to collect and annotate large-scale nighttime datasets or apply low-light image enhancement prior to detection. However, manually annotating objects in dark scenes is costly and time-consuming, while two-stage enhancement pipelines introduce computational overhead and can amplify noise rather than producing detector-friendly representations. Furthermore, naive training on synthetic low-light images lowers accuracy (from 15.2 to 11.6 mAP in the paper), which the authors attribute to synthetic images differing from real low-light data.
+ 
+To overcome these limitations without requiring real nighttime annotations, Du et al. propose DAI-Net \cite{du2023boosting}, a zero-shot day-night domain adaptation framework grounded in Retinex theory \cite{land1971lightness}. Retinex theory decomposes an image into an illumination component (lighting conditions) and a reflectance component (intrinsic, illumination-invariant object colors and textures). DAI-Net pairs normal-light images with synthetically darkened counterparts and employs a Retinex decomposition network, a reflectance decoding branch, an interchange-and-redecomposition loss $L_{\mathrm{rc}}$, and a mutual feature alignment loss $L_{\mathrm{mfa}}$ to guide the detector toward extracting consistent, illumination-invariant features across lighting domains.
+ 
+We separate the paper's claims into those we explain from the paper and its code and those we test directly. We \emph{explain} but do not test the Retinex decomposition itself (we reuse the researchers' pretrained, frozen decomposition network), the reflectance decoder, and the interchange-and-redecomposition loss $L_{\mathrm{rc}}$. We \emph{directly test} four claims at miniature scale on real, labeled DARK FACE photos:
+\begin{itemize}
+  \item \textbf{C1 (pipeline check).} Our evaluation code reproduces strong scores for the researchers' released checkpoint on well-lit photos, so low scores for our own models cannot be blamed on the evaluation.
+  \item \textbf{C2 (the method helps in the dark).} The full DAI-Net model, trained on synthetic low-light photos, detects more faces in real dark photos than a plain detector trained on well-lit photos with the same training budget.
+  \item \textbf{C3 (the naive approach hurts).} A plain detector trained directly on synthetic low-light photos scores below that well-lit baseline on real dark photos, the paper's ``informative negative result''.
+  \item \textbf{C4 (the feature alignment loss helps).} Removing $L_{\mathrm{mfa}}$ lowers the full model's score. The paper reports a gain of only about 1.2 mAP, so this is the claim most sensitive to noise at our scale.
+\end{itemize}
+ 
+Shrinking the project to fit our compute also forced changes to the paper's setup, and these changes raised further questions that the four claims above do not cover. We therefore added a small set of extra expectations (E1, E2, E3) about what should happen in our own miniature setup, such as whether the detectors learn at all within our training budget and what the darkening step does to scores. They are defined with the experiments in the next sections, and they are labeled separately because they test our changes to the setup rather than the paper's claims.
+
+\section{Architecture and shape trace}
+
+%Explain the model part-by-part and as a complete system. Include a legible diagram and at least one end-to-end tensor-shape trace with named axes. Connect equations to implementation locations.
+
+\begin{table}[h]
+  \caption{Example shape-trace table; replace every entry.}
+  \label{tab:shape-trace}
+  \centering
+  \begin{tabular}{llll}
+    \toprule
+    Quantity & Meaning & Operation & Shape \\
+    \midrule
+    $X$ & input batch & input & TODO \\
+    $H$ & hidden state & TODO & TODO \\
+    $Y$ & output & TODO & TODO \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Training mechanism and focused gradient flow}
+
+%Define the objective, optimization and regularization choices, and paper-specific training mechanisms. Trace one nontrivial gradient path. Include shapes, batch reductions, and any stop-gradient or normalization behavior that affects interpretation.
+
+
+
+\section{Executable artifact and correctness evidence}
+ 
+%Describe the miniaturization, data, implementation boundaries, and exact run path. Present tests that could expose a wrong implementation, such as known cases, invariances, gradient checks, tiny-batch overfitting, or independent equivalence checks.
+
+\subsection{Miniaturization, data and implementation boundaries}
+ 
+\textbf{Miniaturization.} The artifact is a Colab notebook (one Tesla T4 GPU) that reuses the researchers' DAI-Net code at a pinned commit (\texttt{f9f78ff}) and trains a small version of it. The researchers train for up to 100 epochs on about 12.9k WIDER FACE photos with several GPUs. We train on 800 photos at batch size 2 (400 iterations per epoch): models A, B and D for 8 epochs (3,200 iterations), all other variants for 16 epochs in total (6,400 iterations), with the researchers' optimizer settings and learning-rate rule (about $3.5\times10^{-4}$, see Section~\ref{sec:interp}).
+ 
+\textbf{Data.} Training uses 800 WIDER FACE photos through the researchers' dataset class ($640\times640$, their augmentation); the dark-trained models darken each photo on the fly with the researchers' Dark ISP. No model trains on any DARK FACE photo. Every test set has 100 photos: (1) WIDER validation photos, well-lit; (2) the same photos darkened by the Dark ISP (fixed seed per photo), which is not an independent test for dark-trained models because the same Dark ISP made their training photos; (3) real dark photos drawn at random (seed 0) from the 6,000 labeled DARK FACE training photos ($1080\times720$, 851 faces in our sample), because the official test labels are not public.
+ 
+\textbf{Implementation boundaries.} Every notebook cell carries a provenance label, and the labels are checked by code. \emph{The researchers' code, verbatim:} six files carry only added comment lines and eight more (including the \texttt{DSFD\_vgg.py} backbone and the box loss) are unchanged; a cell strips our comments and asserts equality with the pinned checkout. \emph{Adapted:} the DAI-Net training step is from \texttt{train.py} and single-scale detection is from \texttt{test.py}, with a few mathematically neutral edits (frozen decomposer under \texttt{no\_grad}, anchors kept on the GPU, a checkpoint every epoch). \emph{Written by us:} data sub-setting, the DARK FACE loader, the training loop of the plain detector (the researchers' repository has none), warm-start loading, evaluation and reporting. The Retinex decomposition network is the researchers' pretrained one, frozen throughout.
+ 
+\subsection{Model variants and why we ran them}
+ 
+The plan was three models: a well-lit baseline (A), full DAI-Net (B), and a plain detector trained on synthetic dark photos, the paper's negative control (D). B and D, trained from the ImageNet VGG16 weights with the researchers' recipe, did not learn even after 16 epochs (Section~\ref{sec:exp}), so neither the method nor its control could be tested as the paper describes. We therefore added the \emph{warm} variants, \textbf{which are our change, not the researchers'}: they start from the trained weights of the well-lit baseline A and train 8 epochs on dark photos with their own recipe (only the reflectance decoder starts fresh). They test whether the DAI-Net recipe helps a detector that already works, not whether it can train one from scratch, so they are a different experiment from the paper's. They have 16 epochs in total, so the control for them is A-16, not A.
+ 
+\begin{center}
+\small
+\begin{tabular}{lp{3.0cm}p{6.6cm}}
+\toprule
+Variant & Setup & Why we ran it \\
+\midrule
+A & plain detector, well-lit photos, 8 ep. & Baseline and correctness check on well-lit photos. \\
+B & full DAI-Net, 8 ep. & The method as the researchers train it. \\
+D & plain detector, Dark-ISP photos, 8 ep. & The paper's negative control. \\
+A-16, B-16, D-16 & A, B, D plus 8 more epochs & Tests whether B and D failed only because of a short budget; A-16 is the control for the warm variants. \\
+B-warm & DAI-Net, starts from A, 8 dark epochs (our change) & The method, starting from a trained detector. \\
+C-warm & B-warm without $L_{\mathrm{mfa}}$ (feature alignment loss) & The ablation: B-warm against C-warm. \\
+D-warm & plain detector, starts from A, 8 dark epochs & Negative control in the warm setting: D-warm against A-16. \\
+\bottomrule
+\end{tabular}
+\end{center}
+ 
+We also run the researchers' released checkpoint as a reference. We did not train C from scratch, because B scored about zero and the comparison would have been 0 against 0.
+ 
+\subsection{Metrics}
+ 
+\textbf{AP50} is the area under the precision-recall curve when a detection counts as correct if its box overlaps a labeled face by at least 50\% (IoU $\geq 0.5$). It ranges from 0 (no correct detections) to 1 (every face found with a well-placed box and no false detection ranked above a correct one). \textbf{mAP} averages the same area over ten overlap thresholds from 0.50 to 0.95, so it also rewards precise boxes and is never larger than AP50. Both use torchmetrics with up to 750 detections per image (the researchers' \texttt{top\_k}) and count all labeled faces, including tiny ones. A low score can mean missed faces, imprecise boxes or confident false detections; on real dark photos many faces are a few pixels wide, so even the released checkpoint scores only 0.237 AP50 there (0.696 on well-lit photos). Scores are comparable between our models and that checkpoint, not with the paper's numbers (official scorer, multi-scale testing).
+ 
+\subsection{Correctness tests}
+ 
+Each test could fail if part of the artifact were wrong; none did.
+\begin{itemize}
+  \item \textbf{Identity with the researchers' code (Sec.~3.7 of the notebook).} Stripped files must equal the pinned checkout and unshown files must be byte-identical, or the notebook stops. This rules out accidental changes.
+  \item \textbf{Dark ISP known case (3.9a).} Four photos are darkened; output must keep the input shape, and mean brightness (0 to 1) drops from 0.487 (well-lit) to 0.148 (Dark ISP), against 0.037 for real DARK FACE photos: the Dark ISP darkens, though less than real night.
+  \item \textbf{Retinex invariances (3.9b).} A correct decomposition gives similar reflectance for a photo and its dark copy, reconstructs the input as $R\cdot I$, and puts the darkness in $I$. Measured: raw images differ by 0.342, reflectances by 0.161, reconstruction error 0.010, mean illumination 0.652 (well-lit) against 0.233 (dark).
+  \item \textbf{Independent equivalence check (5.1).} The researchers' released checkpoint run through our evaluation code scores 0.696 / 0.624 / 0.237 AP50 (well-lit / Dark-ISP / real dark); broken inference, scoring or data loading would give about zero. This does not test our training loop.
+  \item \textbf{Training-loop sanity.} A, trained with our loop, lowers its training loss from about 14.6 to 9.1 and reaches 0.51 AP50 on well-lit photos at 16 epochs, so the loop and data pipeline can train a detector. The from-scratch DAI-Net runs (B, B-16) did not, which we discuss in Section~\ref{sec:interp}.
+\end{itemize}
+Run path, links to every required file and the settings are in Appendix~\ref{app:repro}.
+ 
+ 
+\section{Experiments and controlled ablations}
+\label{sec:exp}
+ 
+%State hypotheses, baseline, changed factors, seeds, metrics, and uncertainty. Report results in publication-quality tables or plots. Team-size-specific evidence requirements appear in the project guide.
+ 
+\subsection{Hypotheses, design and uncertainty}
+ 
+We test the four claims of Section~1 (C1 to C4) and three expectations about our modified setup:
+\begin{itemize}
+  \item \textbf{E1 (Dark ISP trade-off).} Dark training raises scores on Dark-ISP photos and lowers them on well-lit photos.
+  \item \textbf{E2 (from scratch).} Trained from ImageNet weights with the researchers' recipe, B and D learn within 8 epochs.
+  \item \textbf{E3 (budget).} If they do not, doubling the budget to 16 epochs lets them learn.
+\end{itemize}
+E2 and E3 exist because our budget is far below the researchers'; the warm variants exist because both failed. In the warm group the baseline is A-16, and each comparison changes one factor: D-warm against A-16 changes the training photos (Dark ISP instead of well-lit); B-warm against D-warm adds the DAI-Net components; B-warm against C-warm removes only feature alignment loss ($L_{\mathrm{mfa}}$).
+ 
+\textbf{Seeds and splits.} Every model is trained once with seed 0 on the same 800 photos in the same order; the continued runs restart the same seed, so they replay the photo order of the first 8 epochs. The test photos are fixed (Dark-ISP copies use a fixed seed per photo; the 100 DARK FACE photos are drawn once with seed 0). The training losses are the researchers' own (from \texttt{train.py}) and only check that training progresses; detection decoding follows their \texttt{test.py}. Our additions are the torchmetrics AP and the cost measurements.
+ 
+\textbf{Uncertainty.} To measure how much the choice of test photos alone could move the scores, we resample the 100 real dark photos with replacement 1,000 times, score every model on each resample, and report 95\% percentile intervals for each model and for paired differences (the same resampled photos for both models). We call a difference significant only if its paired interval excludes zero \emph{and} the ordering would hold across training seeds. The bootstrap covers the first condition only; we could not afford more seeds, so even an interval that excludes zero shows that a difference is not an accident of the test photos, not that retraining would reproduce it. Differences below about 0.01 AP are treated as noise (a rule of thumb, not a measured threshold).
+ 
+\subsection{Results}
+ 
+\begin{table}[h]
+  \caption{Test scores for every model (higher is better; seed 0; 100 photos per test set). ``Real dark'' is 100 DARK FACE photos no model trained on. The interval is the 95\% bootstrap interval of real dark AP50. Costs are in Table~\ref{tab:cost}; all metrics are in Appendix~\ref{app:full}.}
+  \label{tab:results}
+  \centering
+  \small
+  \begin{tabular}{lrrrrr}
+    \toprule
+    Model & well-lit AP50 & Dark-ISP AP50 & real dark AP50 & 95\% interval & real dark mAP \\
+    \midrule
+    Released checkpoint & 0.6956 & 0.6237 & 0.2373 & \textbf{[0.1939, 0.2834]} & 0.0684 \\
+    A (8 ep.)  & 0.4319 & 0.1319 & 0.0651 & \textbf{[0.0355, 0.0978]} & 0.0215 \\
+    B (8 ep.)  & 0.0001 & 0.0001 & 0.0001 & -- & 0.0000 \\
+    D (8 ep.)  & 0.0002 & 0.0002 & 0.0000 & -- & 0.0000 \\
+    A-16       & 0.5083 & 0.1597 & 0.0817 & \textbf{[0.0486, 0.1207]} & 0.0321 \\
+    B-16       & 0.0003 & 0.0002 & 0.0000 & -- & 0.0000 \\
+    D-16       & 0.0025 & 0.0031 & 0.0008 & -- & 0.0001 \\
+    B-warm     & 0.3088 & 0.2366 & 0.0978 & \textbf{[0.0635, 0.1339]} & 0.0340 \\
+    C-warm     & 0.3417 & 0.2645 & 0.0961 & \textbf{[0.0613, 0.1305]} & 0.0328 \\
+    D-warm     & 0.2909 & 0.2335 & 0.1052 & \textbf{[0.0693, 0.1393]} & 0.0367 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+ 
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.92\linewidth]{figures/ap50_by_model.png}
+  \caption{AP50 for every model on the three test sets (same values as Table~\ref{tab:results}).}
+  \label{fig:ap50}
+\end{figure}
+ 
+\begin{table}[h]
+  \caption{Paired differences (first minus second); positive means the first model is better. The last column is the paired bootstrap interval of the real dark AP50 difference; more rows are in Appendix~\ref{app:full}.}
+  \label{tab:deltas}
+  \centering
+  \small
+  \begin{tabular}{llrrrc}
+    \toprule
+    Claim & Comparison & well-lit AP50 & Dark-ISP AP50 & real dark AP50 & 95\% interval \\
+    \midrule
+    C2 & B-warm $-$ A-16   & $-0.1995$ & $+0.0769$ & $+0.0161$ & \textbf{[-0.0088, 0.0403]} \\
+    C2 & B-warm $-$ D-warm & $+0.0179$ & $+0.0031$ & $-0.0074$ & \textbf{[-0.0159, 0.0024]} \\
+    C3 & D-warm $-$ A-16   & $-0.2174$ & $+0.0738$ & $+0.0235$ & \textbf{[-0.0025, 0.0484]} \\
+    C4 & B-warm $-$ C-warm & $-0.0329$ & $-0.0278$ & $+0.0017$ & \textbf{[-0.0071, 0.018]} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Table~\ref{tab:results} and Figure~\ref{fig:ap50} show four things. The released checkpoint is far above every model we trained (C1 holds). B, D, B-16 and D-16 have no visible bars: they did not learn, and doubling the budget did not change this (E2 and E3 fail; the panel of B-16 in Appendix~\ref{app:qual} draws no box at all, its best score being 0.24). The well-lit baseline A-16 is our best model on well-lit photos (0.51) and drops to 0.16 on Dark-ISP photos and 0.08 on real dark photos; A-16 also improves on A in every column (well-lit AP50 $+0.076$), so the baseline was still learning at 8 epochs. The three warm variants show the opposite trade-off: they lose 0.17 to 0.22 on well-lit photos, gain 0.07 to 0.11 on Dark-ISP photos (E1 holds, partly by construction) and score about 0.10 on real dark photos, within 0.01 of each other.
+
+Table~\ref{tab:deltas} answers the claims. B-warm beats A-16 on real dark photos by 0.016, but not D-warm ($-0.007$), so the gain comes from training on dark photos, not from the DAI-Net components (C2). D-warm is 0.024 \emph{above} A-16, the opposite of the paper's drop (C3). Removing feature alignment loss ($L_{\mathrm{mfa}}$) changes real dark AP50 by only 0.002, and C-warm is about 0.03 \emph{higher} than B-warm on both WIDER sets (C4). No paired interval excludes zero, so none of these differences is statistically established. The closest is D-warm against A-16 (ahead in 96\% of resamples; interval $[-0.0025, +0.0484]$), and all models we trained are well below the released checkpoint, whose interval ($[0.1939, 0.2834]$) lies above every other one.
+ 
+ 
+\section{Basic efficiency profile and reproducibility}
+ 
+%Include a compact efficiency table with training or inference time, peak memory when available, and CPU/GPU utilization when it can be measured reliably. If utilization is unavailable, use parameter count or approximate FLOPs/MACs and explain the substitution. State the hardware, input/batch size, measurement tool, warm-up, and average over at least three short runs. A baseline or ablation comparison is encouraged when feasible.
+ 
+%Also report software versions, dependency file, seeds, splits, and the exact command or notebook sequence needed to reproduce the principal result.
+ 
+\textbf{Setup.} Google Colab, one Tesla T4, PyTorch 2.14.1 (CUDA 13.0 build), torchmetrics 1.9.0; input $640\times640$ photos at batch size 2; no dependency file (the first notebook cell installs \texttt{gdown}, \texttt{datasets}, \texttt{torchmetrics}, \texttt{pycocotools}). Time per epoch is the wall clock around each epoch, peak memory is \texttt{torch.cuda.max\_memory\_allocated} (reset every epoch), and GPU utilization is read from \texttt{nvidia-smi} (every 20 iterations in the full runs). We also give parameter counts, which are exact and hardware-independent.
+ 
+\begin{table}[h]
+  \caption{Cost of every full training run (one run each, in separate Colab sessions; 400 iterations per epoch; each variant's own 8 epochs). Lower is better except utilization.}
+  \label{tab:cost}
+  \centering
+  \small
+  \begin{tabular}{lrrrrr}
+    \toprule
+    Model & Train time (s) & s/epoch & Peak GB & GPU util.\ \% & Params (M) \\
+    \midrule
+    A      & 2170 & 271.2 & 2.87 & 99.4 & 49.793 \\
+    B      & 4414 & 551.8 & 6.41 & 98.9 & 49.832 \\
+    D      & 2162 & 270.2 & 2.88 & 99.6 & 49.793 \\
+    A-16   & 2198 & 274.7 & 3.08 & 99.3 & 49.793 \\
+    B-16   & 4313 & 539.2 & 6.62 & 99.6 & 49.832 \\
+    D-16   & 2200 & 275.0 & 3.09 & 99.5 & 49.793 \\
+    B-warm & 4546 & 568.3 & 6.62 & 98.3 & 49.832 \\
+    C-warm & 4356 & 544.5 & 6.62 & 98.9 & 49.832 \\
+    D-warm & 2257 & 282.1 & 3.09 & 99.5 & 49.793 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+ 
+All nine runs together took about 28,600 s (nearly 8 hours) of GPU training, not counting evaluation or stopped earlier attempts. DAI-Net costs about twice the time per epoch of the plain detector (about 550 against 271 s) and 2.2 times the peak memory (6.4 to 6.6 against 2.9 to 3.1 GB), because every step sends both the well-lit and the darkened photo through the network and runs the reflectance decoder and the frozen decomposer. The decoder adds only 0.04 M parameters (+0.08\%), so the extra cost is computation, not model size. GPU utilization is 98 to 100\% everywhere, so the GPU was the bottleneck. The 4\% gap between C-warm and B-warm is small enough to come from differences between sessions, so we measured A, B, C and D again under identical conditions:
+ 
+\begin{table}[h]
+  \caption{Controlled short runs: A, B, C and D, three runs each, back to back in one session (3 mini-epochs of 100 photos at batch 2; the first mini-epoch is a warm-up and not counted, leaving 2 timed mini-epochs of 50 iterations). Mean $\pm$ standard deviation over the three runs; GPU utilization sampled every 0.5 s; inference is the mean over 20 well-lit photos after a warm-up call.}
+  \label{tab:profile}
+  \centering
+  \small
+  \begin{tabular}{lrrrr}
+    \toprule
+    Variant & Train s/iter.\ & Peak GB & GPU util.\ \% & Inference ms/photo \\
+    \midrule
+    A (plain, well-lit)              & $0.683 \pm 0.013$ & 2.77 & $86 \pm 6$ & $1036 \pm 100$ \\
+    B (full DAI-Net)                 & $1.333 \pm 0.001$ & 6.41 & $94 \pm 3$ & $847 \pm 137$ \\
+    C (B without $L_{\mathrm{mfa}}$) & $1.346 \pm 0.015$ & 6.41 & $93 \pm 2$ & $1047 \pm 105$ \\
+    D (plain, Dark-ISP)              & $0.685 \pm 0.004$ & 2.79 & $88 \pm 1$ & $1273 \pm 37$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+ 
+Under identical conditions, B takes 1.95 times as long per iteration as A (1.333 against 0.683 s) and 2.3 times the peak memory (6.41 against 2.77 GB), which matches the full runs. B and C cost the same (B takes 0.99 times as long as C, a difference smaller than the spread between runs), so the feature alignment loss $L_{\mathrm{mfa}}$ adds no measurable cost, and the 4\% gap between B-warm and C-warm in the full runs came from differences between sessions. Nearly all of DAI-Net's extra cost comes from its other components (the second forward pass, the reflectance decoder and the frozen decomposer). Inference time does not show a consistent difference: the four variants range from 847 to 1273 ms per photo, the spread between runs of one variant is up to 137 ms, and B is the fastest, so we do not claim any difference in inference cost. GPU utilization is lower here (86 to 94\%) than in the full runs (98 to 100\%), probably because the short runs include start-up and data loading, so the per-iteration times are what to compare.
+ 
+\textbf{Reproducibility.} Seeds, splits and settings are fixed (Appendix~\ref{app:repro}). To reproduce the principal result, place the researchers' weight files and the DARK FACE zip in Google Drive (links in the appendix), open the notebook on a T4 and run all cells from top to bottom; the final section trains or reloads every variant, evaluates all models on the three test sets and prints the tables and pictures. A full run takes about eight hours, and rerunning the last cell resumes after a restart.
+ 
+ 
+\section{Interpretation, limitations, and next experiment}
+\label{sec:interp}
+ 
+%Explain what the evidence supports, what it does not support, threats to validity, failures, limits introduced by miniaturization, and the highest-value next experiment.
+ 
+\subsection{What the evidence supports and does not support}
+ 
+\begin{table}[h]
+  \caption{Verdict on each claim (real dark AP50 unless stated).}
+  \label{tab:verdict}
+  \centering
+  \small
+  \begin{tabular}{lp{7.4cm}p{2.3cm}}
+    \toprule
+    Claim & Evidence & Verdict \\
+    \midrule
+    C1 & Released checkpoint: 0.696 / 0.624 / 0.237 AP50 through our code. & supported \\
+    C2 & B-warm 0.098 against A-16 0.082, but D-warm 0.105: the gain is shared by plain dark training. & not supported \\
+    C3 & D-warm 0.105 above A-16 0.082; the paper reports a drop (15.2 to 11.6 mAP). Possible reason, untested: our baseline is weak, so any dark training helps. & not reproduced \\
+    C4 & C-warm 0.096 against B-warm 0.098; the paper's gain is only about 1.2 mAP, below our noise. & not supported, not refuted \\
+    E1 & Warm variants against A-16: Dark-ISP AP50 0.23 to 0.26 against 0.16; well-lit 0.29 to 0.34 against 0.51. & supported \\
+    E2 & B and D at 8 epochs: about 0 on every test set; A reached 0.43 on well-lit photos. & not supported \\
+    E3 & B-16 and D-16 at 16 epochs: at most 0.003 anywhere; A-16 reached 0.51. & not supported \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+ 
+\textbf{Failures.} B and D did not learn to find faces: B's face-finding loss only went from about 14.7 to 13.7 (A's went from 14.6 to 9.1), and B gave almost every photo the same low score (0.24 or 0.25), which is what a detector looks like before it has learned to separate faces from background. Because B scored about zero we did not train C from scratch (0 against 0), and the warm variants, our own change, mean that C2 to C4 are tested only in a modified setting, not the paper's. \textbf{None of this shows that the method fails:} the released checkpoint reaches 0.237 on the same photos, more than twice our best model (0.105). We cannot say why the from-scratch runs failed (below).
+ 
+\subsection{Threats to validity}
+ 
+\begin{itemize}
+  \item \textbf{Test data and metric.} 100 random photos from the labeled DARK FACE set, not the official test set; the set is small and hard (many faces a few pixels wide, a few crowded photos can move the result). Single-scale detection and torchmetrics AP make absolute numbers incomparable with the paper.
+  \item \textbf{Single seed, small subsets.} 800 training photos and no second seed: the order of B-warm, C-warm and D-warm is not established (this matters most for C4). The bootstrap covers test-photo noise only.
+  \item \textbf{Training histories.} A, B, D saw 8 epochs, the others 16, so the warm variants must be compared with A-16. Continued runs restart the same seed and replay the photo order, crops and darkening of the first 8 epochs: comparisons among them stay fair, but their gains over the 8-epoch models are probably understated, and E3 is weakened.
+  \item \textbf{Dark-ISP test photos are not independent} for the dark-trained models (same Dark ISP, an approximation of real night); the real DARK FACE photos are the fair test.
+  \item \textbf{Our own baseline loop.} The researchers' repository has no baseline training script, so A, D, A-16, D-16 and D-warm use our loop around their \texttt{DSFD\_vgg.py}.
+\end{itemize}
+ 
+\subsection{Limits introduced by miniaturization}
+ 
+Our training is much smaller than the researchers' in length, batch size and learning rate, and both compute and learning rate matter for the conclusions. The paper gives no detector learning rate: it says \emph{``We train the network following the same training process outlined in [8, 29]''} and states a rate only for the Retinex decomposition network (\emph{``10 epochs with a learning rate of 1e-3''}). The detector's rate is defined in \texttt{train.py} (\texttt{--lr} default $5\times10^{-4}$, scaled by $\sqrt{\text{batch}/4\times\text{GPUs}}$) and \texttt{data/config.py} (\texttt{LR\_STEPS = (10000*2, 12500*2, 15000*2)}, \texttt{MAX\_STEPS = 150000}, \texttt{EPOCHES = 100}); the README leaves the GPU count as \texttt{\$NUM\_OF\_GPUS\$}, so we do not know their exact rate.
+ 
+\begin{center}
+\small
+\begin{tabular}{lll}
+\toprule
+ & Researchers & Ours \\
+\midrule
+Learning rate & $5\times10^{-4}\sqrt{\mathrm{batch}/4\times\mathrm{GPUs}}$ & $\approx 3.5\times10^{-4}$ (1 GPU, batch 2) \\
+Schedule & $\times 0.1$ at iterations 20,000, 25,000, 30,000 & constant (first drop never reached) \\
+Batch size & 4 per GPU & 2 \\
+Training length & up to 100 epochs on about 12.9k photos, & 3,200 to 6,400 iterations \\
+ & at most 150,000 iterations & on 800 photos \\
+\bottomrule
+\end{tabular}
+\end{center}
+ 
+We used their rate rule for one GPU and tuned no hyper-parameter. E2 and E3 both use our learning rate, and E3 changes only the budget (at most 6,400 iterations, against up to 150,000), so budget, learning rate and data size (800 against about 12.9k photos) are not separated: we could not tell which one made B and D fail.
+ 
+\subsection{Highest-value next experiment}
+ 
+The most informative next step is to find out why E2 and E3 failed, because that decides whether C2 to C4 can be tested in the paper's own setting at this scale. We would train B and D again from the ImageNet weights with the same data, seed and 8-epoch budget and change only the learning rate (for example $10^{-3}$ and $2\times10^{-3}$ with a short warm-up and decay, instead of our constant $3.5\times10^{-4}$). If they start to learn, the learning rate was the barrier; we would then train C from scratch at the best rate, so that C4 and C3 become testable without a warm start, with at least three seeds and fresh photo order since the paper's gap is about 1.2 mAP. If they still score about zero, compute (or data size) is the barrier, and the next step is a longer run on a rented GPU with the researchers' batch size of 4 per GPU.
+
+
+\section{Team contributions}
+
+%Name each member and describe their concrete contributions. Every member is responsible for understanding the complete submission.
+
+Taylor Washington: Implement the detector feature-extraction portion and the feature-alignment loss.\\
+Cyrus Gautam: Prepare synthetic image pairs, implement the frozen Retinex decomposition, and visualize examples.\\
+Shared: Train the models, run the ablation comparison (with vs. without feature alignment), measure compute costs (epoch time and GPU utilization), and write up report.
+
+
+\section{Assistance and generative-AI disclosure}
+
+%Name every external tool or person, its purpose, the affected parts, and what the team independently verified or changed. If none, state ``None.'' Follow the course policy; do not use AI to produce prohibited core work or fabricate evidence.
+
+We used Claude AI to help us gain a deeper understanding of the researcher's GitHub code, as there were few guiding comments. We verified correctness via testing their pipeline on 4 images rather than blindly trusting it.
+
+
+\section*{References}
+
+%Use a consistent citation format. References do not count toward the 6--8 page main-text limit.
+
+\begin{thebibliography}{9}
+
+\bibitem{du2023boosting}
+Z.~Du, M.~Shi, and J.~Deng, ``Boosting object detection with zero-shot day-night domain adaptation,'' \emph{arXiv preprint arXiv:2312.01220}, 2023.
+
+\bibitem{land1971lightness}
+E.~H. Land and J.~J. McCann, ``Lightness and retinex theory,'' \emph{Journal of the Optical Society of America}, vol.~61, no.~1, pp.~1--11, 1971.
+
+\end{thebibliography}
+
+\appendix
+
+%Use the appendix for additional derivations, tests, result tables, or failure cases. The main report must remain understandable without the appendix.
+
+\section{Reproduction: required files and run path}
+\label{app:repro}
+ 
+The notebook needs the following files. All but the last are the researchers' own files or public datasets; the notebook downloads or reads them as described.
+\begin{itemize}
+  \item \textbf{Code:} \href{https://github.com/ZPDu/DAI-Net}{github.com/ZPDu/DAI-Net}, pinned to commit \texttt{f9f78ff0234c} (full hash in the notebook's setup cell). The notebook clones it itself.
+  \item \textbf{Retinex decomposition network (\texttt{decomp.pth}):} \href{https://drive.google.com/file/d/1MaRK-VZmjBvkm79E1G77vFccb_9GWrfG/view}{Google Drive link to decomp.pth}. \emph{Manual step:} download it and put it in your own Google Drive at \texttt{My Drive/decomp.pth}; the notebook copies it from there.
+  \item \textbf{VGG16 base network (\texttt{vgg16\_reducedfc.pth})} \href{https://drive.google.com/file/d/1whV71K42YYduOPjTTljBL8CB-Qs4Np6U/view}{(Google Drive link)} and \textbf{released DAI-Net checkpoint (\texttt{DarkFaceZSDA.pth})} \href{https://drive.google.com/file/d/1BdkYLGo7PExJEMFEjh28OeLP4U1Zyx30/view}{(Google Drive link)}: downloaded by the notebook with \texttt{gdown}. If Google Drive refuses (quota), download them by hand into the notebook's \texttt{weights/} folder.
+  \item \textbf{WIDER FACE photos:} \href{http://shuoyang1213.me/WIDERFACE/}{shuoyang1213.me/WIDERFACE}, downloaded through \texttt{torchvision}; the face annotations are the HLA-Face lists, \href{https://github.com/daooshee/HLA-Face-Code}{github.com/daooshee/HLA-Face-Code} (folder \texttt{train\_code/dataset}), also downloaded by the notebook.
+  \item \textbf{DARK FACE labeled photos:} \href{https://flyywh.github.io/CVPRW2019LowLight}{flyywh.github.io/CVPRW2019LowLight} (training and validation images with labels: \href{https://drive.google.com/file/d/10W3TDvEAlZfEt88hMxoEuRULr42bIV7s/view}{Google Drive link}). \emph{Manual step:} put the zip in your Google Drive at \texttt{My Drive/dark\_face\_labeled/\allowbreak DarkFace\_Train\_2021.zip} (our copy has this name; otherwise change \texttt{DARKFACE\_ZIP} in section 2 of the notebook). The notebook reads photos and labels straight from the zip.
+  \item \textbf{Our trained weights (optional):} the notebook saves every trained variant to \texttt{My Drive/dai\_net\_weights} and skips any variant already stored there. To skip the eight hours of training, place a copy of the folder in your Drive: \href{https://drive.google.com/drive/folders/1i0DzkJ_so7p8hGMxXcUw_eE8K8Ibcq47?usp=sharing}{Google Drive link to our weights}.
+\end{itemize}
+ 
+\textbf{Run path.} Open the notebook in Colab on a T4 GPU and run all cells from top to bottom: (1) setup: install packages, clone the pinned checkout, set the seeds and the experiment size (800 / 100 / 100 photos, batch 2, 8 epochs); (2) weights and data: copy the weights, download and sub-set WIDER FACE, load the DARK FACE photos from the zip; (3) the researchers' code: write the annotated files, run the verbatim check (3.7), import them, run the tests of section 3.9; (4, 5) training and evaluation functions, then the released-checkpoint check (5.1); (6) the driver: trains or reloads each of the nine variants, evaluates each on the three test sets, backs up its weights and log to Drive, and prints the results, the pairwise comparisons, the run costs and the side-by-side pictures. The driver skips variants whose log already exists on Drive, so a session that runs out of compute resumes by running the same cells again.
+ 
+\begin{table}[h]
+  \caption{Settings of every training run.}
+  \label{tab:settings}
+  \centering
+  \small
+  \begin{tabular}{ll}
+    \toprule
+    Setting & Value \\
+    \midrule
+    Training / validation / real dark test photos & 800 / 100 / 100 \\
+    Batch size / epochs per run / seed & 2 / 8 / 0 \\
+    Learning rate (SGD) & $5\times10^{-4}\sqrt{2/4}\approx 3.5\times10^{-4}$ \\
+    Momentum / weight decay / gradient clip & 0.9 / $5\times10^{-4}$ / 35 \\
+    Reflectance decoder learning rate & one tenth of the above \\
+    Input size & $640\times640$ \\
+    Loss weights (researchers' defaults) & $\lambda_{\mathrm{ir}}=0.01$, $\lambda_{\mathrm{smooth}}=0.5$, $\lambda_{\mathrm{rc}}=0.001$, $\lambda_{\mathrm{mfa}}=0.1$ (\texttt{cfg.WEIGHT}) \\
+    GPU / PyTorch & Tesla T4 / 2.14.1+cu130 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+ 
+\section{Full results and paired differences}
+\label{app:full}
+ 
+\begin{table}[h]
+  \caption{All metrics for every model (the main text shows a subset).}
+  \label{tab:full}
+  \centering
+  \small
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{lrrrrrr}
+    \toprule
+     & \multicolumn{2}{c}{well-lit} & \multicolumn{2}{c}{Dark-ISP} & \multicolumn{2}{c}{real dark} \\
+    \cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}
+    Model & AP50 & mAP & AP50 & mAP & AP50 & mAP \\
+    \midrule
+    Released checkpoint & 0.6956 & 0.3364 & 0.6237 & 0.2932 & 0.2373 & 0.0684 \\
+    A (8 ep.)  & 0.4319 & 0.1535 & 0.1319 & 0.0501 & 0.0651 & 0.0215 \\
+    B (8 ep.)  & 0.0001 & 0.0000 & 0.0001 & 0.0000 & 0.0001 & 0.0000 \\
+    D (8 ep.)  & 0.0002 & 0.0000 & 0.0002 & 0.0000 & 0.0000 & 0.0000 \\
+    A-16       & 0.5083 & 0.1872 & 0.1597 & 0.0611 & 0.0817 & 0.0321 \\
+    B-16       & 0.0003 & 0.0001 & 0.0002 & 0.0001 & 0.0000 & 0.0000 \\
+    D-16       & 0.0025 & 0.0004 & 0.0031 & 0.0006 & 0.0008 & 0.0001 \\
+    B-warm     & 0.3088 & 0.1124 & 0.2366 & 0.0821 & 0.0978 & 0.0340 \\
+    C-warm     & 0.3417 & 0.1222 & 0.2645 & 0.0881 & 0.0961 & 0.0328 \\
+    D-warm     & 0.2909 & 0.1067 & 0.2335 & 0.0813 & 0.1052 & 0.0367 \\
+    \bottomrule
+  \end{tabular}}
+\end{table}
+ 
+\begin{table}[h]
+  \caption{All paired differences (first minus second). B and D score about zero, so their differences from A (or A-16) are just minus the baseline's score.}
+  \label{tab:alldeltas}
+  \centering
+  \small
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{llrrrrrr}
+    \toprule
+    Claim & Comparison & well-lit AP50 & well-lit mAP & Dark-ISP AP50 & Dark-ISP mAP & real dark AP50 & real dark mAP \\
+    \midrule
+    C2 & B-warm $-$ A-16   & $-0.1995$ & $-0.0748$ & $+0.0769$ & $+0.0210$ & $+0.0161$ & $+0.0020$ \\
+    C2 & B-warm $-$ D-warm & $+0.0179$ & $+0.0057$ & $+0.0031$ & $+0.0008$ & $-0.0074$ & $-0.0027$ \\
+    C4 & B-warm $-$ C-warm & $-0.0329$ & $-0.0098$ & $-0.0278$ & $-0.0059$ & $+0.0017$ & $+0.0013$ \\
+    C3 & D-warm $-$ A-16   & $-0.2174$ & $-0.0805$ & $+0.0738$ & $+0.0202$ & $+0.0235$ & $+0.0047$ \\
+    -- & A-16 $-$ A        & $+0.0763$ & $+0.0337$ & $+0.0278$ & $+0.0110$ & $+0.0165$ & $+0.0106$ \\
+    E2 & B $-$ A           & $-0.4318$ & $-0.1535$ & $-0.1318$ & $-0.0501$ & $-0.0651$ & $-0.0215$ \\
+    E2 & D $-$ A           & $-0.4317$ & $-0.1535$ & $-0.1318$ & $-0.0501$ & $-0.0651$ & $-0.0215$ \\
+    E3 & B-16 $-$ A-16     & $-0.5080$ & $-0.1872$ & $-0.1595$ & $-0.0610$ & $-0.0817$ & $-0.0321$ \\
+    E3 & D-16 $-$ A-16     & $-0.5058$ & $-0.1868$ & $-0.1566$ & $-0.0605$ & $-0.0809$ & $-0.0320$ \\
+    \bottomrule
+  \end{tabular}}
+\end{table}
+ 
+\section{Qualitative comparison}
+\label{app:qual}
+ 
+The figures draw each model's detections (red, score at least 0.3) and the ground-truth faces (green) on the same photos: a well-lit WIDER photo, its Dark-ISP copy, and a real DARK FACE photo.
+ 
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=\linewidth]{figures/qual_without_warm_start.png}
+  \caption{Models trained from ImageNet weights, without a warm start (A, B, D and their 16-epoch versions).}
+  \label{fig:qual-cold}
+\end{figure}
+ 
+Figure~\ref{fig:qual-cold} shows what the near-zero scores mean in practice. For example, the panel for B-16 reports 0 boxes with score at least 0.3 on every photo (its best score is 0.24), so it draws nothing. The other models in this group that scored about zero are consistent with the same behavior.
+ 
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=\linewidth]{figures/qual_with_warm_start.png}
+  \caption{Warm-started models (B-warm, C-warm, D-warm) next to the control A-16.}
+  \label{fig:qual-warm}
+\end{figure}
+ 
+Figure~\ref{fig:qual-warm} shows the warm group. B-warm, C-warm and D-warm are now actually identifying faces, and seem to perform better than A-16 on Dark-ISP and real dark photos. The three warm-started models look alike on real dark photos, as their near-equal scores (0.096 to 0.105) suggest. Many faces on the real photos are a few pixels wide and no model finds most of them, which is why every AP on that set stays low.
+
+\end{document}
