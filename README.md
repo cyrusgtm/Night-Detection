@@ -15,9 +15,12 @@ This repository is a miniature, annotated, executable version of DAI-Net for Col
 | C1 | Pipeline check: the researchers' released checkpoint scores well through our evaluation code. |
 | C2 | DAI-Net beats a plain detector on real dark photos. |
 | C3 | A plain detector trained naively on synthetic dark photos does worse (the paper's negative control). |
-| C4 | The feature alignment loss $\mathcal{L}_{\text{mfa}}$ helps (DAI-Net with vs. without it). |
+| C4 | The feature alignment loss $\mathcal{L}_{\text{mfa}}$ helps (DAI-Net with vs. without it). | 
+| E1 | Dark ISP trade-off: training on Dark-ISP photos raises scores on Dark-ISP test photos and lowers them on well-lit photos. | B-warm, C-warm, D-warm vs. A-16, on Dark-ISP and well-lit photos | Higher on Dark-ISP photos, lower on well-lit photos. The Dark-ISP gain is partly by construction, because the same Dark ISP made both their training photos and those test photos, so it says little about real night photos. |
+| E2 | From scratch: trained from the ImageNet weights with the researchers' recipe, B and D learn within 8 epochs. | B and D vs. A | They learn, as A does. |
+| E3 | Budget: if B and D do not learn at 8 epochs, doubling the budget to 16 epochs lets them learn. This asks whether the from-scratch failure was only a short budget. | B-16 and D-16 vs. A-16 | They start to learn. |
  
-We also record three extra expectations (E1 to E3: the Dark-ISP trade-off, and whether DAI-Net and the dark-trained plain detector learn from scratch in 8 epochs, and after 16). See the report for their definitions and verdicts.
+E1 to E3 are three extra expectations that we developed during this experiment: the Dark-ISP trade-off, and whether DAI-Net and the dark-trained plain detector learn from scratch in 8 epochs, and after 16. See the report or notebook for more details and verdicts.
  
 ## Model architecture and mechanism
  
@@ -49,28 +52,6 @@ B and D did not learn from scratch in our budget (AP50 about 0), so the "warm" v
 * **Metrics:** AP50 (IoU of at least 0.5) and mAP (IoU 0.5 to 0.95), computed with torchmetrics with up to 750 detections per image. These are not the official DARK FACE challenge scorer, so absolute numbers are not comparable with the paper.
 * **Test sets (100 photos each):** well-lit WIDER FACE validation photos; the same photos darkened by the Dark ISP (not independent of the dark-trained models); and real dark photos drawn at random (fixed seed) from the 6,000 labeled DARK FACE photos. The real dark set is the fair test.
 * **Uncertainty:** paired bootstrap 95% intervals over the test photos (real dark set, 1,000 resamples). They cover test-photo noise only, not training-seed noise (one seed per variant).
-### Results (real dark photos, AP50)
- 
-| Model | Real dark AP50 [95% interval] | Well-lit AP50 |
-|---|---|---|
-| REF (released checkpoint) | 0.237 [0.194, 0.283] | 0.696 |
-| A | 0.065 [0.036, 0.098] | 0.432 |
-| A-16 | 0.082 [0.049, 0.121] | 0.508 |
-| B-warm | 0.098 [0.064, 0.134] | 0.309 |
-| C-warm | 0.096 [0.061, 0.131] | 0.342 |
-| D-warm | 0.105 [0.069, 0.139] | 0.291 |
- 
-No paired difference among our models has a 95% interval that excludes 0 (for example B-warm minus A-16: +0.016 [-0.009, 0.040]). **Our small-scale runs therefore do not establish C2, C3 or C4**, and this does not show that the method fails: the released checkpoint reaches 0.237 on the same photos, more than twice our best model. The full tables, all paired differences and the limits of the miniaturization are in the report.
- 
-### Correctness checks (notebook section 3.9 and 5.1)
- 
-1. The researchers' files are checked against the pinned checkout by code, and the notebook stops if any file differs.
-2. The Dark ISP darkens photos (mean pixel value 0.487 well-lit, 0.148 Dark-ISP, 0.037 real DARK FACE).
-3. The Retinex decomposition behaves as expected (reconstruction error 0.0097; mean illumination 0.652 well-lit against 0.233 dark).
-4. The released checkpoint scores 0.696 / 0.624 / 0.237 AP50 on the three test sets through our code, so inference and scoring work end to end.
-### Compute cost (one T4)
- 
-DAI-Net takes about 1.95 times as long per iteration as the plain detector (1.333 against 0.683 s in controlled short runs) and 2.3 times the peak memory (6.41 against 2.77 GB). The feature alignment loss adds no measurable cost (B against C: 0.99 times). All nine full runs took about 28,600 s (nearly 8 hours) of GPU training.
  
 ## How to run
  
