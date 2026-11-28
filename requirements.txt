@@ -1,5 +1,13 @@
 torch
 torchvision
 numpy
+scipy
+pandas
+pillow
 opencv-python
 matplotlib
+easydict
+torchmetrics==1.9.0
+pycocotools
+gdown
+datasets
