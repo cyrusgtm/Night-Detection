@@ -73,7 +73,6 @@ Colab, Python 3.13, PyTorch 2.14.1 (CUDA 13.0), torchmetrics 1.9.0, one Tesla T4
 ```
 Night-Detection/
 ├── Night_Detection.ipynb                                    # Annotated, executable notebook (every cell carries a provenance label)
-├── CS577_Fall2026_Final_Report_GoofyGoobers.tex             # Final report tex
 ├── CS577_Fall2026_Final_Report_GoofyGoobers.pdf             # Final report pdf
 ├── figures/                                                 # Figures used in the report
 └── README.md                                                # This file
