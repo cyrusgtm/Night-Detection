@@ -80,8 +80,8 @@ Night-Detection/
  
 ## Team roles
  
-* **Taylor Washington:** detector feature extraction and the feature alignment loss.
-* **Cyrus Gautam:** synthetic image pairs, the frozen Retinex decomposition, and visualization.
+* **Taylor Washington:** Learn about how to implement the detector feature-extraction portion and the feature-alignment loss.
+* **Cyrus Gautam:** Prepare synthetic image pairs, learn about how to implement the frozen Retinex decomposition, and visualize examples.
 * **Shared:** training, the ablation comparison, compute-cost measurement, and the report.
 
 ## Licenses and citations for external assets
